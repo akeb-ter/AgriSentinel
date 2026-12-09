@@ -362,6 +362,14 @@
                     <button id="wifiConnectBtn" class="btn btn-primary" style="width: 100%; justify-content: center;" onclick="connectWifi()">
                         <i class="fas fa-link"></i> Connect & Save
                     </button>
+                    <div style="display: flex; gap: 8px; margin-top: 8px;">
+                        <button id="hotspotEnableBtn" class="btn btn-secondary" style="flex: 1; justify-content: center; font-size: 12px;" onclick="toggleHotspot('enable')">
+                            <i class="fas fa-broadcast-tower"></i> Enable Hotspot AP
+                        </button>
+                        <button id="hotspotDisableBtn" class="btn btn-secondary" style="flex: 1; justify-content: center; font-size: 12px;" onclick="toggleHotspot('disable')">
+                            <i class="fas fa-wifi"></i> Wi-Fi Client
+                        </button>
+                    </div>
                     <p style="font-size: 11px; color: #729276; margin-top: 8px; text-align: center;">
                         This configures NetworkManager to connect on boot.
                     </p>
@@ -669,8 +677,13 @@
             netConn.textContent = data.network.connection;
             netIp.textContent = data.network.ip_address;
 
-            netBadge.className = 'status-pill blue';
-            netBadgeText.textContent = 'WI-FI CLIENT';
+            if (data.network.mode === 'HOTSPOT') {
+                netBadge.className = 'status-pill amber';
+                netBadgeText.textContent = 'HOTSPOT AP';
+            } else {
+                netBadge.className = 'status-pill blue';
+                netBadgeText.textContent = 'WI-FI CLIENT';
+            }
 
             // Camera
             const cam = data.camera;
@@ -759,6 +772,32 @@
         } finally {
             btn.disabled = false;
             btn.innerHTML = `<i class="fas fa-link"></i> Connect & Save`;
+        }
+    }
+
+    async function toggleHotspot(action) {
+        const enableBtn = document.getElementById('hotspotEnableBtn');
+        const disableBtn = document.getElementById('hotspotDisableBtn');
+        if (enableBtn) enableBtn.disabled = true;
+        if (disableBtn) disableBtn.disabled = true;
+        try {
+            const res = await fetch('/api/dev/wifi/hotspot', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ action: action, channel: 6 })
+            });
+            const data = await res.json();
+            if (data.status === 'success') {
+                showToast(action === 'enable' ? 'Hotspot AP enabled (SSID: AgriSentinel)' : 'Hotspot AP disabled');
+                fetchDevStatus();
+            } else {
+                showToast(`Hotspot Error: ${data.message || 'Action failed'}`, true);
+            }
+        } catch (err) {
+            showToast(`Error: ${err.message}`, true);
+        } finally {
+            if (enableBtn) enableBtn.disabled = false;
+            if (disableBtn) disableBtn.disabled = false;
         }
     }
 

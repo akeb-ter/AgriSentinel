@@ -892,28 +892,68 @@ async def dev_settings_page(request: Request):
     )
 
 
-@router.get("/api/dev/status")
-async def dev_get_status():
-    """Returns system status, network IP, camera diagnostics, and model status."""
+def _nmcli_cmd(*args: str) -> List[str]:
+    """Build an nmcli command, using non-interactive sudo when running unprivileged."""
+    if hasattr(os, "geteuid") and os.geteuid() != 0:
+        return ["sudo", "-n", "nmcli", *args]
+    return ["nmcli", *args]
+
+
+def _get_linux_network_status() -> tuple[str, str, str]:
+    """Detect active wlan0 connection name, IPv4 address, and mode ('HOTSPOT' or 'Wi-Fi')."""
+    active_conn = "wlan0"
     ip_addr = "127.0.0.1"
     net_mode = "Wi-Fi"
 
+    if not sys.platform.startswith("linux"):
+        return active_conn, ip_addr, net_mode
+
+    import subprocess
     try:
-        if sys.platform.startswith("linux"):
-            import subprocess
-            res = subprocess.run(["hostname", "-I"], capture_output=True, text=True)
+        conn_res = subprocess.run(
+            ["nmcli", "-t", "-f", "GENERAL.CONNECTION", "device", "show", "wlan0"],
+            capture_output=True,
+            text=True,
+            timeout=3,
+        )
+        if conn_res.returncode == 0 and ":" in conn_res.stdout:
+            conn_name = conn_res.stdout.strip().partition(":")[2].strip()
+            if conn_name and conn_name != "--":
+                active_conn = conn_name
+                if "AgriSentinel-Hotspot" in conn_name:
+                    net_mode = "HOTSPOT"
+    except Exception:
+        pass
+
+    try:
+        ip_res = subprocess.run(["ip", "-4", "addr", "show", "wlan0"], capture_output=True, text=True, timeout=3)
+        if ip_res.returncode == 0:
+            for line in ip_res.stdout.splitlines():
+                if "inet " in line:
+                    ip_addr = line.strip().split()[1].split("/")[0]
+                    break
+        if ip_addr == "127.0.0.1":
+            res = subprocess.run(["hostname", "-I"], capture_output=True, text=True, timeout=3)
             if res.returncode == 0 and res.stdout.strip():
                 ip_addr = res.stdout.strip().split()[0]
     except Exception:
         pass
 
+    return active_conn, ip_addr, net_mode
+
+
+@router.get("/api/dev/status")
+async def dev_get_status():
+    """Returns system status, network IP, camera diagnostics, and model status."""
+    active_conn, ip_addr, net_mode = _get_linux_network_status()
+
     return {
         "status": "success",
         "ip_address": ip_addr,
         "network_mode": net_mode,
-        "active_connection": "wlan0",
+        "active_connection": active_conn,
         "network": {
-            "connection": "wlan0",
+            "connection": active_conn,
             "ip_address": ip_addr,
             "mode": net_mode
         },
@@ -945,6 +985,11 @@ class WifiConnectRequest(BaseModel):
     password: Optional[str] = None
 
 
+class HotspotActionRequest(BaseModel):
+    action: str
+    channel: Optional[int] = 6
+
+
 @router.post("/api/dev/wifi/connect")
 async def dev_connect_wifi(req: WifiConnectRequest):
     """Saves Wi-Fi configuration using NetworkManager nmcli if available."""
@@ -952,14 +997,58 @@ async def dev_connect_wifi(req: WifiConnectRequest):
         return {"status": "success", "message": f"[Simulated] Saved profile for '{req.ssid}'."}
 
     import subprocess
-    cmd = ["nmcli", "device", "wifi", "connect", req.ssid]
-    if req.password:
-        cmd.extend(["password", req.password])
+    active_conn, _, net_mode = _get_linux_network_status()
+    was_hotspot = net_mode == "HOTSPOT"
 
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
+        if was_hotspot:
+            subprocess.run(_nmcli_cmd("connection", "down", active_conn), capture_output=True, text=True, timeout=10)
+            subprocess.run(_nmcli_cmd("device", "wifi", "rescan"), capture_output=True, text=True, timeout=10)
+            time.sleep(2)
+
+        cmd = _nmcli_cmd("device", "wifi", "connect", req.ssid)
+        if req.password:
+            cmd.extend(["password", req.password])
+
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=20)
         if proc.returncode == 0:
             return {"status": "success", "message": f"Connected to Wi-Fi '{req.ssid}' successfully."}
+
+        if was_hotspot:
+            subprocess.run(_nmcli_cmd("connection", "up", active_conn), capture_output=True, text=True, timeout=15)
+        return {"status": "error", "message": proc.stderr or proc.stdout}
+    except Exception as e:
+        if was_hotspot:
+            subprocess.run(_nmcli_cmd("connection", "up", active_conn), capture_output=True, text=True, timeout=15)
+        return {"status": "error", "message": str(e)}
+
+
+@router.post("/api/dev/wifi/hotspot")
+async def dev_manage_hotspot(req: HotspotActionRequest):
+    """Enables, disables, installs fallback for, or checks AgriSentinel-Hotspot AP mode."""
+    action = req.action.lower().strip()
+    if action not in {"enable", "disable", "install-fallback", "status"}:
+        return {"status": "error", "message": "Invalid hotspot action. Use enable, disable, install-fallback, or status."}
+
+    if req.channel is not None and not (1 <= req.channel <= 11):
+        return {"status": "error", "message": "Channel must be between 1 and 11 for universal compatibility."}
+
+    if not sys.platform.startswith("linux"):
+        return {"status": "success", "message": f"[Simulated] Hotspot action '{action}' completed."}
+
+    import subprocess
+    script_path = os.path.join(BASE_DIR, "scripts", "manage_hotspot.sh")
+    if not os.path.exists(script_path):
+        return {"status": "error", "message": "scripts/manage_hotspot.sh not found."}
+
+    cmd = ["bash", script_path, action]
+    if req.channel is not None and action in {"enable", "install-fallback"}:
+        cmd.append(f"--channel={req.channel}")
+
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=25)
+        if proc.returncode == 0:
+            return {"status": "success", "message": proc.stdout.strip() or f"Hotspot {action} completed."}
         return {"status": "error", "message": proc.stderr or proc.stdout}
     except Exception as e:
         return {"status": "error", "message": str(e)}

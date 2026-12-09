@@ -37,6 +37,13 @@ def get_network_info():
     return mode, ip_address
 
 
+def _nmcli_cmd(*args: str) -> list[str]:
+    """Return an nmcli command prefixed with non-interactive sudo when running unprivileged."""
+    if hasattr(os, "geteuid") and os.geteuid() != 0:
+        return ["sudo", "-n", "nmcli", *args]
+    return ["nmcli", *args]
+
+
 def wifi_watchdog_loop():
     """Background thread to force Wi-Fi rescan if disconnected, circumventing wpa_supplicant backoff."""
     while True:
@@ -49,7 +56,7 @@ def wifi_watchdog_loop():
                     text=True,
                 )
                 if "wlan0:disconnected" in res.stdout:
-                    subprocess.run(["nmcli", "device", "wifi", "rescan"], capture_output=True)
+                    subprocess.run(_nmcli_cmd("device", "wifi", "rescan"), capture_output=True)
         except Exception:
             pass
 
