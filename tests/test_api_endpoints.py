@@ -605,6 +605,32 @@ def test_logo_assets_and_intro_video_endpoint():
     assert res_video.headers["content-type"].startswith("video/mp4")
 
 
+def test_api_dev_status_and_hotspot_validation(monkeypatch):
+    """Verify /api/dev/status network mode reporting and /api/dev/wifi/hotspot validation."""
+    import edge.web_app as web_app
+
+    monkeypatch.setattr(web_app, "_get_linux_network_status", lambda: ("AgriSentinel-Hotspot", "10.42.0.1", "HOTSPOT"))
+    res = client.get("/api/dev/status")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["network_mode"] == "HOTSPOT"
+    assert data["active_connection"] == "AgriSentinel-Hotspot"
+    assert data["network"]["ip_address"] == "10.42.0.1"
+
+    bad_action = client.post("/api/dev/wifi/hotspot", json={"action": "invalid"})
+    assert bad_action.status_code == 200
+    assert bad_action.json()["status"] == "error"
+
+    bad_channel = client.post("/api/dev/wifi/hotspot", json={"action": "enable", "channel": 13})
+    assert bad_channel.status_code == 200
+    assert bad_channel.json()["status"] == "error"
+
+    ok_sim = client.post("/api/dev/wifi/hotspot", json={"action": "enable", "channel": 6})
+    assert ok_sim.status_code == 200
+    assert ok_sim.json()["status"] == "success"
+
+
+
 
 
 
