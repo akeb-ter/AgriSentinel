@@ -26,3 +26,14 @@ Crop_Pest_Edge_Models_TFLite_ONNX/
 # Video & large media files
 VIdeoAboutAgriSentinel.mp4
 *.mp4
+
+# Android build & IDE artifacts
+android/.gradle/
+android/.idea/
+android/.kotlin/
+android/build/
+android/app/build/
+android/local.properties
+*.apk
+*.aab
+
