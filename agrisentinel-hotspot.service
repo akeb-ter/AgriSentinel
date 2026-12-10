@@ -1,0 +1,13 @@
+[Unit]
+Description=AgriSentinel Default AP Hotspot Startup Service
+After=NetworkManager.service
+Wants=NetworkManager.service
+Before=agrisentinel.service network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /home/agrisentinel/gh/remote/AgriSentinel/scripts/manage_hotspot.sh enable
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
