@@ -45,7 +45,7 @@ def _nmcli_cmd(*args: str) -> list[str]:
 
 
 def wifi_watchdog_loop():
-    """Background thread to keep default AP hotspot active or rescan Wi-Fi when disconnected."""
+    """Background thread to force Wi-Fi rescan if disconnected, circumventing wpa_supplicant backoff."""
     while True:
         try:
             time.sleep(15)
@@ -56,15 +56,7 @@ def wifi_watchdog_loop():
                     text=True,
                 )
                 if "wlan0:disconnected" in res.stdout:
-                    ap_auto = subprocess.run(
-                        ["nmcli", "-t", "-f", "connection.autoconnect", "connection", "show", "AgriSentinel-Hotspot"],
-                        capture_output=True,
-                        text=True,
-                    )
-                    if ap_auto.returncode == 0 and ":yes" in ap_auto.stdout:
-                        subprocess.run(_nmcli_cmd("connection", "up", "AgriSentinel-Hotspot"), capture_output=True)
-                    else:
-                        subprocess.run(_nmcli_cmd("device", "wifi", "rescan"), capture_output=True)
+                    subprocess.run(_nmcli_cmd("device", "wifi", "rescan"), capture_output=True)
         except Exception:
             pass
 
