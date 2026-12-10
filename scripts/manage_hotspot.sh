@@ -104,8 +104,8 @@ print_status() {
 
 enable_hotspot() {
     ensure_hotspot_profile
-    echo -e "${BLUE}Activating hotspot on $IFACE (default priority 999)...${NC}"
-    sudo nmcli connection modify "$HOTSPOT_NAME" autoconnect yes connection.autoconnect-priority 999
+    echo -e "${BLUE}Temporarily activating hotspot on $IFACE (manual only, autoconnect=no)...${NC}"
+    sudo nmcli connection modify "$HOTSPOT_NAME" autoconnect no
     sudo nmcli connection up "$HOTSPOT_NAME"
     echo -e "${GREEN}Hotspot activated successfully.${NC}"
     echo ""
@@ -116,34 +116,9 @@ enable_hotspot() {
     print_status
 }
 
-install_default() {
-    enable_hotspot
-    local script_dir
-    script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-    local repo_dir
-    repo_dir="$(dirname "$script_dir")"
-    if [ -f "$repo_dir/agrisentinel-hotspot.service" ]; then
-        sudo cp "$repo_dir/agrisentinel-hotspot.service" /etc/systemd/system/agrisentinel-hotspot.service
-        sudo systemctl daemon-reload
-        sudo systemctl enable agrisentinel-hotspot.service
-        echo -e "${GREEN}Enabled agrisentinel-hotspot.service so AP mode always starts on boot.${NC}"
-    fi
-}
-
-install_fallback() {
-    ensure_hotspot_profile
-    # Lower priority (-10) than saved Wi-Fi networks (0 or 100), so NM joins known Wi-Fi first
-    # and automatically falls back to AgriSentinel-Hotspot when no known Wi-Fi is in range.
-    sudo nmcli connection modify "$HOTSPOT_NAME" autoconnect yes connection.autoconnect-priority -10
-    sudo systemctl enable avahi-daemon &>/dev/null || true
-    sudo systemctl start avahi-daemon &>/dev/null || true
-    echo -e "${GREEN}Autonomous hotspot fallback configured (autoconnect=yes, priority=-10).${NC}"
-    print_status
-}
-
 disable_hotspot() {
     ensure_hotspot_profile
-    echo -e "${BLUE}Disabling hotspot and falling back to known Wi-Fi...${NC}"
+    echo -e "${BLUE}Disabling hotspot and returning to Wi-Fi client mode...${NC}"
     sudo nmcli connection modify "$HOTSPOT_NAME" autoconnect no
     sudo nmcli connection down "$HOTSPOT_NAME" || true
     sudo nmcli device wifi rescan || true
@@ -155,7 +130,7 @@ disable_hotspot() {
 ACTION=""
 for arg in "$@"; do
     case "$arg" in
-        enable|disable|status|install-fallback|install-default)
+        enable|disable|status)
             ACTION="$arg"
             ;;
         --channel=*)
@@ -169,7 +144,7 @@ for arg in "$@"; do
             ;;
         *)
             echo "Unknown argument: $arg"
-            echo "Usage: $0 {enable|disable|install-default|install-fallback|status} [--channel=1..11] [--ssid=NAME] [--pass=PSK]"
+            echo "Usage: $0 {enable|disable|status} [--channel=1..11] [--ssid=NAME] [--pass=PSK]"
             exit 1
             ;;
     esac
@@ -184,17 +159,11 @@ case "$ACTION" in
     disable)
         disable_hotspot
         ;;
-    install-default)
-        install_default
-        ;;
-    install-fallback)
-        install_fallback
-        ;;
     status)
         print_status
         ;;
     *)
-        echo "Usage: $0 {enable|disable|install-default|install-fallback|status} [--channel=1..11] [--ssid=NAME] [--pass=PSK]"
+        echo "Usage: $0 {enable|disable|status} [--channel=1..11] [--ssid=NAME] [--pass=PSK]"
         exit 1
         ;;
 esac

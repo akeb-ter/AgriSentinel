@@ -1025,10 +1025,10 @@ async def dev_connect_wifi(req: WifiConnectRequest):
 
 @router.post("/api/dev/wifi/hotspot")
 async def dev_manage_hotspot(req: HotspotActionRequest):
-    """Enables, disables, installs fallback for, or checks AgriSentinel-Hotspot AP mode."""
+    """Enables, disables, or checks manual AgriSentinel-Hotspot AP mode."""
     action = req.action.lower().strip()
-    if action not in {"enable", "disable", "install-fallback", "status"}:
-        return {"status": "error", "message": "Invalid hotspot action. Use enable, disable, install-fallback, or status."}
+    if action not in {"enable", "disable", "status"}:
+        return {"status": "error", "message": "Invalid hotspot action. Use enable, disable, or status."}
 
     if req.channel is not None and not (1 <= req.channel <= 11):
         return {"status": "error", "message": "Channel must be between 1 and 11 for universal compatibility."}
@@ -1042,7 +1042,7 @@ async def dev_manage_hotspot(req: HotspotActionRequest):
         return {"status": "error", "message": "scripts/manage_hotspot.sh not found."}
 
     cmd = ["bash", script_path, action]
-    if req.channel is not None and action in {"enable", "install-fallback"}:
+    if req.channel is not None and action == "enable":
         cmd.append(f"--channel={req.channel}")
 
     try:
